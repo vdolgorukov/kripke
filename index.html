@@ -176,6 +176,8 @@ tr.bd[hidden]{display:none}
 .bd-list{list-style:none;margin:0;padding:0;display:grid;gap:.45rem}
 
 .actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.25rem}
+.notice{margin:.9rem 0 0;padding:.55rem .8rem;border-left:3px solid var(--err);background:var(--tint);font-size:.95rem}
+.notice:empty{display:none}
 .custom{margin-top:1rem;padding:1rem;border:1px solid var(--rule);border-radius:8px;background:var(--tint)}
 .custom[hidden]{display:none}
 .custom label{display:block;color:var(--muted);margin-bottom:.35rem}
@@ -214,19 +216,24 @@ tr.bd[hidden]{display:none}
   .box{width:26px;height:26px}
   .rowstatus{margin-left:0;flex-wrap:wrap}
 }
-/* узкий экран: формула занимает отдельную строку над клетками, горизонтальной прокрутки нет */
-@media (max-width:560px){
-  table.grid{min-width:0}
-  table.grid,.grid thead,.grid tbody{display:block}
-  .grid tr{display:grid;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr));align-items:center;border-bottom:1px solid var(--rule)}
-  .grid thead tr{border-bottom:1.5px solid var(--rule-strong)}
-  .grid th,.grid td{border-bottom:0;padding:.35rem .1rem}
-  .grid thead th{padding-bottom:.4rem}
-  .grid .fcol{grid-column:1 / -1;padding:.65rem 0 .1rem}
-  .grid thead th.fcol{display:none}
-  .grid tr.bd:not([hidden]){display:block}
-  .grid tr.bd td{display:block}
-}
+/* узкий экран или таблица не помещается (класс stacked ставит fitTable): формула занимает
+   отдельную строку над клетками, горизонтальной прокрутки нет */
+table.grid.stacked{min-width:0}
+table.grid.stacked,.grid.stacked thead,.grid.stacked tbody{display:block}
+.grid.stacked tr:not(.bd){display:grid;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr));align-items:center;border-bottom:1px solid var(--rule)}
+.grid.stacked thead tr{border-bottom:1.5px solid var(--rule-strong)}
+.grid.stacked th,.grid.stacked td{border-bottom:0;padding:.35rem .1rem}
+.grid.stacked thead th{padding-bottom:.4rem}
+.grid.stacked .fcol{grid-column:1 / -1;padding:.65rem 0 .1rem}
+.grid.stacked thead th.fcol{display:none}
+.grid.stacked tr.bd:not([hidden]){display:block}
+.grid.stacked tr.bd td{display:block}
+/* сначала пробуем ужать клетки (класс compact), и только если не помогло — stacked */
+.grid.compact th,.grid.compact td{padding-left:.1rem;padding-right:.1rem}
+.grid.compact .cell{width:36px}
+.grid.compact .rowstatus{flex-wrap:wrap;gap:.2rem .9rem;margin-left:0}
+/* очень длинная формула прокручивается сама, кнопка × остаётся видна */
+.grid.stacked .formula{min-width:0;overflow-x:auto;overflow-y:hidden}
 @media (prefers-reduced-motion:reduce){.box{transition:none}}
 </style>
 <script>
@@ -313,6 +320,7 @@ window.MathJax = {
           <tbody></tbody>
         </table>
       </div>
+      <p class="notice" id="custom-notice" role="status"></p>
       <div class="actions">
         <button class="btn primary" id="check" type="button" data-i18n="checkAll"></button>
         <button class="btn" id="reset" type="button" data-i18n="reset"></button>
@@ -533,7 +541,9 @@ window.MathJax = {
           else if (rng() < pEdge) succ[i] |= 1 << j;
         }
       }
-      if (P.d) {
+      // сериальность: миру без последователей добавляем стрелку; рефлексивные модели
+      // сериальны и так, а лишняя стрелка запрещала бы миру видеть только себя
+      if (P.d && !P.r) {
         for (i = 0; i < n; i++) if (!succ[i]) {
           j = Math.floor(rng() * (n - 1)); if (j >= i) j++;
           succ[i] |= 1 << j;
@@ -643,6 +653,20 @@ window.MathJax = {
       default: return '(' + key(f.a) + ' ' + f.t + ' ' + key(f.b) + ')';
     }
   }
+  // ключ без учёта порядка частей у ∧, ∨ и ↔: p ∨ q и q ∨ p — одна и та же формула
+  var COMM = { and: 1, or: 1, iff: 1 };
+  function ckey(f) {
+    switch (f.t) {
+      case 'p': case 'q': case 'r': case 's': case 'bot': case 'top': return f.t;
+      case 'not': return '~' + ckey(f.a);
+      case 'box': return 'B' + ckey(f.a);
+      case 'dia': return 'D' + ckey(f.a);
+      default:
+        var ka = ckey(f.a), kb = ckey(f.b);
+        if (COMM[f.t] && kb < ka) { var t = ka; ka = kb; kb = t; }
+        return '(' + ka + ' ' + f.t + ' ' + kb + ')';
+    }
+  }
   function size(f) {
     if (f.t in BIN) return 1 + size(f.a) + size(f.b);
     if (f.a) return 1 + size(f.a);
@@ -654,7 +678,7 @@ window.MathJax = {
       case 'not': return f.a.t !== 'not' && f.a.t !== 'bot' && f.a.t !== 'top' && wellFormed(f.a);
       case 'box': case 'dia': return wellFormed(f.a);
       default:
-        var ka = key(f.a), kb = key(f.b);
+        var ka = ckey(f.a), kb = ckey(f.b);
         return ka !== kb && ka !== '~' + kb && kb !== '~' + ka && wellFormed(f.a) && wellFormed(f.b);
     }
   }
@@ -822,8 +846,8 @@ window.MathJax = {
     var G = makeGen(rng, atomsOf(m));
     var k = cfg.count(rng);
     var full = (1 << m.n) - 1;
-    var best = null;
-    for (var attempt = 0; attempt < 30; attempt++) {
+    var best = null, bestScore = -1;
+    for (var attempt = 0; attempt < 60; attempt++) {
       var slots = cfg.slots(rng, k).map(function (x) { return x === 'S4' || x === 'S4e' ? 'S1' : x; });
       if (consts) slots[1] = constGen;
       // в части вариантов одна формула ложна во всех мирах
@@ -833,7 +857,7 @@ window.MathJax = {
         for (var t = 0; t < tries; t++) {
           var f = gen();
           if (!wellFormed(f) || size(f) > cfg.maxSize) continue;
-          var kf = key(f);
+          var kf = ckey(f);
           if (keys[kf]) continue;
           var v = evalF(f, m);
           if (mode === 'empty' && v !== 0) continue;
@@ -857,25 +881,29 @@ window.MathJax = {
         for (a = 0; a < alt.length && !c; a++) c = tryPick(G[alt[a]], 200, 'strict');
         if (!c) c = tryPick(G[slots[s]], 300, 'any');
         if (!c) continue;
-        keys[key(c.f)] = true;
+        keys[ckey(c.f)] = true;
         setCount[c.v] = (setCount[c.v] || 0) + 1;
         out.push(c.f);
       }
-      var good = out.length === k &&
-        out.some(function (f) { return hasOp(f, 'box'); }) &&
-        out.some(function (f) { return hasOp(f, 'dia'); }) &&
-        (consts ? out.some(hasConst) : true) &&
+      var crit = [
+        out.length === k,
+        out.some(function (f) { return hasOp(f, 'box'); }),
+        out.some(function (f) { return hasOp(f, 'dia'); }),
+        consts ? out.some(hasConst) : true,
         // лёгкий: только глубина 1; сложный: хотя бы одна формула глубины 4
-        (cfg.needDepth === 1 ? out.every(function (f) { return modalDepth(f) === 1; }) :
-          cfg.needDepth ? out.some(function (f) { return modalDepth(f) >= cfg.needDepth; }) : true) &&
+        cfg.needDepth === 1 ? out.every(function (f) { return modalDepth(f) === 1; }) :
+          cfg.needDepth ? out.some(function (f) { return modalDepth(f) >= cfg.needDepth; }) : true,
         // сложный: каждая переменная модели встречается в задании
-        (!cfg.allAtoms || (function () {
+        !cfg.allAtoms || (function () {
           var used = {};
           out.forEach(function (f) { atomsIn(f, used); });
           return atomsOf(m).every(function (a) { return used[a]; });
-        })());
-      if (good) return out;
-      if (!best || out.length > best.length) best = out;
+        })()
+      ];
+      var score = crit.filter(Boolean).length * 100 + out.length;
+      if (score === crit.length * 100 + k) return out;
+      // если ни одна попытка не подошла, берём набор, выполняющий больше всего требований
+      if (score > bestScore) { best = out; bestScore = score; }
     }
     return best;
   }
@@ -996,7 +1024,7 @@ window.MathJax = {
 
   var API = {
     mulberry32: mulberry32, genModel: genModel, genLayout: genLayout, genFormulas: genFormulas,
-    evalF: evalF, parseFormula: parseFormula, atomsIn: atomsIn, hasConst: hasConst, atomsOf: atomsOf, displaySucc: displaySucc, relNormalize: relNormalize, relKey: relKey, relHolds: relHolds, LOGICS: LOGICS, modalDepth: modalDepth, toTex: toTex, toTxt: toTxt, subformulas: subformulas, key: key, size: size,
+    evalF: evalF, parseFormula: parseFormula, ckey: ckey, atomsIn: atomsIn, hasConst: hasConst, atomsOf: atomsOf, displaySucc: displaySucc, relNormalize: relNormalize, relKey: relKey, relHolds: relHolds, LOGICS: LOGICS, modalDepth: modalDepth, toTex: toTex, toTxt: toTxt, subformulas: subformulas, key: key, size: size,
     LAYOUTS: LAYOUTS, LEVELS: LEVELS, PICTURE_MODEL: PICTURE_MODEL
   };
   if (typeof document === 'undefined') {
@@ -1030,6 +1058,7 @@ window.MathJax = {
       errDup: 'This formula is already in the table.',
       mine: 'your formula', removeAria: function (i) { return 'Remove formula ' + i; },
       dropped: function (t) { return 'Your formula ' + t + ' was removed: the new model does not have its variables.'; },
+      droppedDup: function (t) { return 'Your formula ' + t + ' was removed: the new task already has it.'; },
       hideRefl: 'Hide reflexive arrows', hideTrans: 'Hide transitive arrows',
       impliedRefl: 'Reflexive arrows are implied', impliedTrans: 'Transitive arrows are implied',
       needRefl: 'Available when the relation is reflexive', needTrans: 'Available when the relation is transitive',
@@ -1077,6 +1106,7 @@ window.MathJax = {
       errDup: 'Эта формула уже есть в таблице.',
       mine: 'своя формула', removeAria: function (i) { return 'Удалить формулу ' + i; },
       dropped: function (t) { return 'Своя формула ' + t + ' удалена: в новой модели нет её переменных.'; },
+      droppedDup: function (t) { return 'Своя формула ' + t + ' удалена: она уже есть в новом задании.'; },
       hideRefl: 'Не отображать рефлексивные стрелки', hideTrans: 'Не отображать транзитивные стрелки',
       impliedRefl: 'Рефлексивные стрелки подразумеваются', impliedTrans: 'Транзитивные стрелки подразумеваются',
       needRefl: 'Доступно, если отношение рефлексивно', needTrans: 'Доступно, если отношение транзитивно',
@@ -1686,6 +1716,26 @@ window.MathJax = {
     });
   }
 
+  // таблица целиком или по строкам «формула над клетками», если иначе не помещается
+  function fitTable() {
+    var t = document.getElementById('grid'), wrap = t.parentNode;
+    var over = function () { return t.scrollWidth > wrap.clientWidth + 1; };
+    t.classList.remove('stacked', 'compact');
+    if (window.matchMedia('(max-width:560px)').matches) { t.classList.add('stacked'); return; }
+    if (!over()) return;
+    t.classList.add('compact');
+    if (over()) { t.classList.remove('compact'); t.classList.add('stacked'); }
+  }
+  (function () {
+    var queued = false;
+    window.addEventListener('resize', function () {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(function () { queued = false; if (state.model) fitTable(); });
+    });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (state.model) fitTable(); });
+  })();
+
   function renderResults() {
     var n = state.model.n;
     var rows = document.querySelectorAll('#grid tbody tr:not(.bd)');
@@ -1720,6 +1770,7 @@ window.MathJax = {
     });
     document.getElementById('legend').hidden = !state.checked.some(Boolean);
     renderSummary();
+    fitTable();
   }
 
   // истинностное значение клетки: миры 0..n-1, столбец n означает «ни в одном из миров»
@@ -1755,11 +1806,16 @@ window.MathJax = {
     }
   }
 
+  function renderNotice() {
+    document.getElementById('custom-notice').textContent =
+      (state.notice || []).map(function (x) { return T(x[0], x[1]); }).join(' ');
+  }
   function renderAll() {
     drawModel();
     renderModelText();
     renderTable();
     renderResults();
+    renderNotice();
     document.getElementById('variant').value = String(state.seed);
   }
 
@@ -1792,10 +1848,14 @@ window.MathJax = {
     state.formulas = genFormulas(state.model, rng, level, consts);
     state.nGen = state.formulas.length;
     hlWorld = -1;
-    var names = atomsOf(state.model), dropped = [];
+    var names = atomsOf(state.model), genKeys = {};
+    state.formulas.forEach(function (f) { genKeys[ckey(f)] = true; });
+    state.notice = [];
     custom = custom.filter(function (f) {
       var fits = Object.keys(atomsIn(f, {})).every(function (a) { return names.indexOf(a) >= 0; });
-      if (!fits) dropped.push(toTxt(f, false));
+      if (!fits) state.notice.push(['dropped', toTxt(f, false)]);
+      // своя формула не должна повторять формулу нового задания
+      else if (genKeys[ckey(f)]) { state.notice.push(['droppedDup', toTxt(f, false)]); fits = false; }
       return fits;
     });
     state.formulas = state.formulas.concat(custom);
@@ -1807,9 +1867,7 @@ window.MathJax = {
     persist(seed);
     renderAll();
     renderPalette();
-    var pv = document.getElementById('custom-preview');
-    pv.textContent = dropped.length ? dropped.map(function (t) { return T('dropped', t); }).join(' ') : '';
-    if (!dropped.length) updatePreview();
+    updatePreview();
   }
 
   // ----- свои формулы -----
@@ -1843,8 +1901,8 @@ window.MathJax = {
     var names = atomsOf(state.model);
     var bad = Object.keys(atomsIn(r.f, {})).filter(function (a) { return names.indexOf(a) < 0; });
     if (bad.length) return { msg: T('errAtom', bad[0], names.join(', ')) };
-    var kf = key(r.f);
-    if (state.formulas.some(function (g) { return key(g) === kf; })) return { msg: T('errDup'), f: r.f };
+    var kf = ckey(r.f);
+    if (state.formulas.some(function (g) { return ckey(g) === kf; })) return { msg: T('errDup'), f: r.f };
     return { f: r.f };
   }
   function updatePreview() {
@@ -1996,6 +2054,17 @@ window.MathJax = {
     try { localStorage.setItem('kripke-consts', consts ? '1' : '0'); } catch (e) { /* хранилище недоступно */ }
     applyStatic();
     load(state.seed);
+  });
+
+  // ссылка на другой вариант на уже открытой странице (или правка адреса вручную)
+  window.addEventListener('hashchange', function () {
+    var mm = /v=(\d{1,5})\b/.exec(location.hash || '');
+    if (!mm || !(+mm[1] >= 1 && +mm[1] <= 99999)) return;
+    var s = +mm[1], nl = initialLang(), lv = initialLevel(), rs = initialRel(), cs = initialConsts();
+    if (s === state.seed && nl === lang && lv === level && rs === relSel && cs === consts) return;
+    lang = nl; level = lv; relSel = rs; consts = cs;
+    applyStatic();
+    load(s);
   });
 
   lang = initialLang();
