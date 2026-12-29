@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Truth of Formulas in a Kripke Model</title>
+<script>try{var t=localStorage.getItem("kripke-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=PT+Serif:ital,wght@0,400;0,700;1,400&display=swap">
@@ -52,8 +53,10 @@ h1{font-size:clamp(1.55rem,1.2rem + 1.4vw,2.1rem);line-height:1.2;font-weight:70
 .lead{margin:0;color:var(--muted);max-width:64ch}
 .top{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem}
 .seg{display:inline-flex;flex-shrink:0;border:1.5px solid var(--rule-strong);border-radius:6px;overflow:hidden}
-.lang{margin-top:.3rem}
+.prefs{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.3rem;flex-shrink:0}
 .seg button{font:inherit;font-size:.85rem;letter-spacing:.04em;min-width:44px;min-height:36px;padding:0 .6rem;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.theme button{letter-spacing:0}
+@media (max-width:880px){.top{flex-direction:column}}
 .seg button + button{border-left:1.5px solid var(--rule-strong)}
 .seg button:hover{color:var(--accent)}
 .seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
@@ -261,8 +264,13 @@ window.MathJax = {
       <h1 data-i18n="title">Truth of Formulas in a Kripke Model</h1>
       <p class="lead" data-i18n="lead"></p>
     </div>
+    <div class="prefs">
+    <div class="theme seg" role="group" data-i18n-aria="themeLabel">
+      <button type="button" data-theme-set="auto" data-i18n="themeAuto"></button><button type="button" data-theme-set="light" data-i18n="themeLight"></button><button type="button" data-theme-set="dark" data-i18n="themeDark"></button>
+    </div>
     <div class="lang seg" role="group" aria-label="Language">
       <button type="button" data-lang="en" lang="en" aria-label="English">EN</button><button type="button" data-lang="ru" lang="ru" aria-label="Русский">RU</button>
+    </div>
     </div>
   </header>
 
@@ -1062,6 +1070,7 @@ window.MathJax = {
       hideRefl: 'Hide reflexive arrows', hideTrans: 'Hide transitive arrows',
       impliedRefl: 'Reflexive arrows are implied', impliedTrans: 'Transitive arrows are implied',
       needRefl: 'Available when the relation is reflexive', needTrans: 'Available when the relation is transitive',
+      themeLabel: 'Colour theme', themeAuto: 'Auto', themeLight: 'Light', themeDark: 'Dark',
       secModel: 'Model', secTask: 'Task', sets: 'Model as sets',
       checkAll: 'Check all', reset: 'Clear marks',
       lgHit: 'correct mark', lgExtra: 'extra mark: the formula is false here', lgMiss: 'missed: the formula is true here',
@@ -1110,6 +1119,7 @@ window.MathJax = {
       hideRefl: 'Не отображать рефлексивные стрелки', hideTrans: 'Не отображать транзитивные стрелки',
       impliedRefl: 'Рефлексивные стрелки подразумеваются', impliedTrans: 'Транзитивные стрелки подразумеваются',
       needRefl: 'Доступно, если отношение рефлексивно', needTrans: 'Доступно, если отношение транзитивно',
+      themeLabel: 'Цветовая схема', themeAuto: 'Авто', themeLight: 'Светлая', themeDark: 'Тёмная',
       secModel: 'Модель', secTask: 'Задание', sets: 'Модель в виде множеств',
       checkAll: 'Проверить все', reset: 'Сбросить отметки',
       lgHit: 'верная отметка', lgExtra: 'лишняя отметка: формула здесь ложна', lgMiss: 'пропущено: формула здесь истинна',
@@ -2013,6 +2023,27 @@ window.MathJax = {
   Array.prototype.forEach.call(document.querySelectorAll('.lang button'), function (b) {
     b.addEventListener('click', function () { setLang(b.getAttribute('data-lang')); });
   });
+
+  // цветовая схема: авто (как в системе), светлая, тёмная
+  function applyTheme(t) {
+    if (t !== 'light' && t !== 'dark') t = 'auto';
+    if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-theme-set]'), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-theme-set') === t ? 'true' : 'false');
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-theme-set]'), function (b) {
+    b.addEventListener('click', function () {
+      var t = b.getAttribute('data-theme-set');
+      try { localStorage.setItem('kripke-theme', t); } catch (e) { /* хранилище недоступно */ }
+      applyTheme(t);
+    });
+  });
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('kripke-theme'); } catch (e) { /* хранилище недоступно */ }
+    applyTheme(t);
+  })();
 
   // смена уровня: тот же номер варианта, но задание другого уровня
   function setLevel(l) {
